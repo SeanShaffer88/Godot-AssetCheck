@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__AC_TITLE__</title>
+<style>
+:root{color-scheme:dark}body{margin:0;font-family:system-ui,sans-serif;background:#111;color:#eee}
+header{padding:16px 20px;background:#1b1b1b;border-bottom:3px solid #c1272d}
+h1{margin:0 0 6px;font-size:22px}.sub{color:#bbb}
+main{display:grid;grid-template-columns:380px 1fr;gap:0;min-height:calc(100vh - 90px)}
+aside{padding:14px;border-right:1px solid #333;overflow:auto;max-height:calc(100vh - 90px)}
+section{margin-bottom:18px}h2{font-size:15px;color:#ff6b6b;margin:0 0 8px}
+input,select{background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:7px;width:100%;box-sizing:border-box;margin-bottom:8px}
+.item{padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px;word-break:break-all}
+.item:hover,.item.sel{background:#2a2a2a}.risk{color:#ffb3b3}.ok{color:#9fd69f}
+#detail{font-size:13px;white-space:pre-wrap;word-break:break-all;background:#1d1d1d;padding:10px;border-radius:8px;min-height:60px}
+label{font-size:13px;display:block;margin:4px 0}
+</style></head><body>
+<header><h1>__AC_TITLE__ — pre-export check</h1><div class="sub" id="headline"></div></header>
+<main>
+<aside>
+<input id="q" placeholder="Filter problems…">
+<select id="cat"><option value="">All categories</option><option value="missing_textures">Missing textures</option><option value="bad_imports">Bad imports</option><option value="oversized">Oversized assets</option><option value="broken_refs">Broken references</option><option value="errors">Scan errors</option></select>
+<label><input type="checkbox" id="riskonly"> Problems only</label>
+<section><h2>Summary</h2><div id="summary"></div></section>
+<section><h2>Problems</h2><div id="list"></div></section>
+</aside>
+<section style="padding:14px"><h2>Detail</h2><div id="detail">Click a problem to see details.</div></section>
+</main>
+<script>
+const DATA = JSON.parse(__AC_DATA__);
+const fmt = n => n>=1048576 ? (n/1048576).toFixed(1)+" MB" : n>=1024 ? (n/1024).toFixed(1)+" KB" : n+" B";
+const s = DATA.summary;
+document.getElementById("headline").textContent =
+  s.clean ? "CLEAN — ready to export" : "PROBLEMS FOUND — fix before export";
+document.getElementById("headline").className = "sub " + (s.clean ? "ok" : "risk");
+document.getElementById("summary").innerHTML =
+  "<div>"+s.files+" files · "+fmt(s.total_bytes)+" total</div>"+
+  "<div class='"+(s.missing_textures?"risk":"ok")+"'>"+s.missing_textures+" missing textures</div>"+
+  "<div class='"+(s.bad_imports?"risk":"ok")+"'>"+s.bad_imports+" bad imports</div>"+
+  "<div class='"+(s.oversized?"risk":"ok")+"'>"+s.oversized+" oversized assets (limit "+fmt(DATA.settings.max_size_bytes)+")</div>"+
+  "<div class='"+(s.broken_refs?"risk":"ok")+"'>"+s.broken_refs+" broken references</div>"+
+  "<div class='"+(s.errors?"risk":"ok")+"'>"+s.errors+" scan errors</div>";
+const groups = {missing_textures:"Missing textures", bad_imports:"Bad imports", oversized:"Oversized assets", broken_refs:"Broken references", errors:"Scan errors"};
+let items = [];
+for (const key of Object.keys(groups)) {
+  for (const p of (DATA[key]||[])) {
+    let text;
+    if (key==="oversized") text = p.path+" — "+fmt(p.bytes)+" (limit "+fmt(p.limit)+")";
+    else if (key==="bad_imports") text = p.path+" — "+p.kind+": "+p.detail;
+    else if (key==="errors") text = p.path+" — "+p.error;
+    else text = p.from+" → "+p.to+" ("+p.kind+")";
+    items.push({cat:key, label:groups[key], text:text, raw:text.toLowerCase()});
+  }
+}
+let sel = -1;
+function render(){
+  const q = document.getElementById("q").value.toLowerCase();
+  const cat = document.getElementById("cat").value;
+  const risk = document.getElementById("riskonly").checked;
+  const box = document.getElementById("list"); box.innerHTML = "";
+  let shown = 0;
+  items.forEach((it,i)=>{
+    if (cat && it.cat!==cat) return;
+    if (risk && it.cat==="") return;
+    if (q && !it.raw.includes(q)) return;
+    shown++;
+    const d = document.createElement("div");
+    d.className = "item risk" + (i===sel ? " sel" : "");
+    d.textContent = it.label+": "+it.text;
+    d.onclick = ()=>{ sel=i; document.getElementById("detail").textContent = it.text; render(); };
+    box.appendChild(d);
+  });
+  if (!shown) box.innerHTML = "<div class='item ok'>No problems match.</div>";
+}
+document.getElementById("q").oninput = render;
+document.getElementById("cat").onchange = render;
+document.getElementById("riskonly").onchange = render;
+render();
+</script>
+</body></html>
