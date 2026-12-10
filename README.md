@@ -1,5 +1,14 @@
 # Godot AssetCheck
 
+Check a Godot project before export for missing files, import problems, and large assets.
+
+Install it as a Godot editor add-on. Use reports as a guide; confirm export estimates against the package your project produces.
+
+[Get the Godot add-on](https://github.com/SeanShaffer88/Godot-AssetCheck/releases/tag/v1.1.0) · [Installation steps](#install)
+
+<details>
+<summary>Full guide and reference</summary>
+
 **One-click pre-export check for Godot 4 projects** — missing textures, bad imports, oversized assets, broken scene references — in the editor with one click, or headless in CI with an exit code.
 
 Think of it as the last checkpoint before you export: the tool scans every file in your project and tells you exactly what would break or bloat the exported game.
@@ -138,3 +147,5 @@ MIT — see `LICENSE`.
 ## Credits
 
 Built for Godot 4. Uses only the Godot engine's own APIs; no third-party code. Sibling tools: [SceneFit](https://github.com/SeanShaffer88/SceneFit) and [SceneDependencyMap](https://github.com/SeanShaffer88/SceneDependencyMap).
+
+</details>
