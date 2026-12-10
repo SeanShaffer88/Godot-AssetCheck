@@ -8,16 +8,18 @@ Think of it as the last checkpoint before you export: the tool scans every file 
 
 - **One-click check in the editor** — an **AssetCheck** dock (right side) plus **Project → Tools → AssetCheck: Pre-export Check**. The scan runs automatically when the dock opens and can be re-run any time.
 - **Missing textures** — every image referenced by a scene, resource or script (`ext_resource`, string literals, `preload`/`load`) that does not exist on disk. These are the classic "works on my machine, black boxes on the teammate's" failures.
-- **Bad imports** — assets with no `.import` file (they will not be exported), `.import` files whose source asset is gone, stale imports (source newer than the `.import` file — reimport required), and `.import` files whose cached data under `.godot/imported/` is missing.
+- **Bad imports** — assets with no `.import` file (they will not be exported), `.import` files whose source asset is gone (each `.import` file is read on its own, so a leftover `.import` file is found even when its source is gone), stale imports (source newer than the `.import` file — reimport required), and `.import` files whose cached data under `.godot/imported/` is missing. On a fresh checkout, before Godot has imported the project once, these cases are a `not_imported_yet` warning, not a bad import.
 - **Oversized assets** — files over a configurable size limit (default 10 MB), plus a largest-files list so you can see what dominates your package.
-- **Broken scene references** — every `res://` reference from scenes, resources, scripts and `project.godot` (main scene, icon) that points at a file that does not exist.
+- **Broken scene references** — every `res://` and `uid://` reference from scenes, resources, scripts and `project.godot` (main scene, icon) that points at a file that does not exist. File name case must match exactly. A name with the wrong case breaks on case-sensitive systems. Each report shows the source file, the line, the source line text, and a confidence value: `confirmed` for a proven link, `heuristic` for a text guess. Reports group repeated links by the missing target.
+- **Incomplete scans** — a folder with a `.gdignore` file is skipped, as Godot skips it. A folder the scan cannot open is listed as incomplete. A scan with an incomplete area is not clean. The result line shows INCOMPLETE.
+- **Export preset and size** — the scan reads `export_presets.cfg` and uses one preset (the first Android preset, or the preset named with `--preset`). The report shows the project folder size and an estimated export size side by side. The estimate counts the files the preset includes. The estimate is not an APK size: an APK also has the engine binary, and compression changes the final size. An oversized file that ships in the export shows the chain of scenes that brings it in.
 - **Headless CLI with a CI gate** — the exact same scan from the command line, with `--fail-on=textures,imports,oversized,refs,errors` exit codes so a broken project fails your build.
 - **Three exports** — an interactive standalone HTML report (search, category filter, problems-only, works offline in any browser), a JSON data file, and a plain-words Markdown report.
 - **Built-in plain-words results** — the dock lists every problem grouped by category; double-click a problem to open the file.
 
 ## Requirements
 
-- Godot **4.3** (verified). Godot 4.2 is expected to work — the APIs used (`ConfigFile`, `RegEx`, `DirAccess`, `FileAccess`) are all present in 4.2 — but this is to be confirmed by a test run.
+- Godot **4.3** (verified with the full gate). Godot **4.7.2** (verified with the same full gate). Godot 4.2 is expected to work — the APIs used (`ConfigFile`, `RegEx`, `DirAccess`, `FileAccess`) are all present in 4.2 — but this is to be confirmed by a test run.
 - No third-party dependencies. No network access is used at any point.
 
 ## Install
@@ -49,7 +51,10 @@ godot --headless --path . --script res://addons/asset_check/cli/ac_cli.gd -- [op
 | `--out=<dir>` | Output folder as a `res://` path (default `res://asset_check_reports`) |
 | `--format=json,md,html` | Which exports to write (default: all three) |
 | `--max-size-mb=<n>` | Oversized-asset limit in MB (default 10) |
-| `--fail-on=textures,imports,oversized,refs,errors` | Exit with code 2 if any listed problem is found |
+| `--fail-on=textures,imports,oversized,refs,errors` | Exit with code 2 if a confirmed problem in a listed group is found |
+| `--preset=<name>` | Export preset to check (default: first Android preset, else first preset) |
+| `--include-heuristic` | Let heuristic findings block with `--fail-on` too |
+| `--warn-only` | Write reports and exit with code 0. Use this mode first on a new project. Turn the gate on after a clean run. |
 | `--help` | Print the option list |
 
 Exit codes: 0 = clean / no `--fail-on` match; 2 = a requested check found a problem; 3 = scanning or writing a report failed; 64 = invalid option.
@@ -71,10 +76,12 @@ godot --headless --path . --script res://addons/asset_check/cli/ac_cli.gd -- --f
 | Bad import — `missing_source` | A `.import` file's `source_file` does not exist |
 | Bad import — `stale` | The source asset is newer than its `.import` file |
 | Bad import — `missing_imported_data` | The cached file under `.godot/imported/` named by the `.import` remap does not exist (after an import has run) |
+| Import warning — `not_imported_yet` | Godot has not imported the project yet, so an import file or its cached data is absent for a normal reason. A warning, not a failure. |
+| Broken reference — `case_mismatch` | A reference names a real file with the wrong letter case |
 | Oversized asset | A file is larger than the size limit (default 10 MB) |
 | Broken reference | Any `ext_resource` path, `preload`/`load`/`extends` string, complete `res://` literal, the main scene or the project icon points at a missing file |
 
-References are collected from `.tscn`/`.tres` (`[ext_resource]` lines plus complete `res://` string literals), `.gd` (`preload()`/`load()`, quoted `extends`, `res://` literals) and `project.godot` (main scene, icon). Relative script paths are resolved against the referencing file. `uid://` references are not resolved in v1.
+References are collected from `.tscn`/`.tres` (`[ext_resource]` lines plus complete `res://` string literals), `.gd` (`preload()`/`load()`, quoted `extends`, `res://` literals) and `project.godot` (main scene, icon). Relative script paths are resolved against the referencing file. `uid://` references resolve through the project uid map (scene headers, `ext_resource` uid values, `.import` files, and `.uid` sidecar files). A `uid://` reference with no target in the map is a confirmed broken reference.
 
 ## This repo's layout
 
@@ -88,6 +95,9 @@ addons/asset_check/            the plugin (copy this into your project)
   templates/report_template.html  standalone interactive HTML report
 demo/                          a fixture project with deliberate problems
 tests/test_scanner.gd          the test suite (scans the fixture)
+tests/check_html.js            runs the HTML report script (node)
+tests/fixtures/                clean and broken mini projects
+tests/run_projects.sh          runs the CLI on both fixture projects
 tests/run_tests.sh             the full gate
 project.godot                  the demo project (plugin enabled)
 ```
@@ -100,7 +110,7 @@ The root of this repo is itself a Godot project: open it and the dock scans the 
 sh tests/run_tests.sh /path/to/godot
 ```
 
-The gate imports the project (Godot itself then reports the fixture's missing files as engine errors — expected), runs the scanner suite over the fixture plus temporary import/size cases, runs the CLI in all three formats, and verifies the `--fail-on` CI gate exits with code 2 on the fixture and 0 when nothing matches, and that invalid options exit 64.
+The gate imports the project (Godot itself then reports the fixture's missing files as engine errors — expected), runs the scanner suite over the fixture plus temporary import/size cases, runs the CLI in all three formats, runs the HTML report script with node when node is present and in a headless Chromium when one is present, runs the CLI on a clean fixture project and a broken fixture project, and verifies the `--fail-on` CI gate exits with code 2 on the fixture and 0 when nothing matches, that `--warn-only` exits with code 0, and that invalid options exit 64.
 
 ## Troubleshooting
 
@@ -117,8 +127,7 @@ Everything runs locally, in the editor or headless Godot process. The tool reads
 
 - Text-format scenes, resources, scripts and `.import` files only; binary `.scn`/`.res` contents are reported as unparsed, never guessed.
 - C# (`.cs`) files are counted, but their contents are not parsed for references in v1.
-- Run-time-built path strings cannot be followed (see Troubleshooting).
-- `uid://` references are not resolved in v1.
+- Run-time-built path strings cannot be followed (see Troubleshooting). Such text guesses carry the `heuristic` confidence value and do not block the gate unless `--include-heuristic` is passed.
 - The stale-import check compares file modification times; copying a project without preserving mtimes can produce false stale flags (reimport to clear them).
 - Editor behaviour (dock interaction, double-click to open) is verified by code inspection and a headless editor import; a hands-on editor session is still owed.
 

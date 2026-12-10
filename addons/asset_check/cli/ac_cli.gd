@@ -6,7 +6,14 @@
 ##   --format=<list>    comma list: json,md,html (default all three)
 ##   --max-size-mb=<n>  oversized-asset limit in MB (default 10)
 ##   --fail-on=<list>   comma list: textures,imports,oversized,refs,errors
-##                      exit code 2 if any listed problem is found (CI gate)
+##                      exit code 2 if a confirmed problem in a listed
+##                      category is found (CI gate)
+##   --preset=<name>    export preset to check (default: first Android
+##                      preset, else the first preset)
+##   --include-heuristic  heuristic findings also block with --fail-on
+##   --warn-only        never block: exit 0, reports still written.
+##                      Use this mode first on a project such as
+##                      FrostVein. Turn the gate on after a clean run.
 ## Exit codes: 0 clean / no --fail-on match, 2 a --fail-on problem, 3 scan or output failed, 64 invalid options.
 extends SceneTree
 
@@ -14,7 +21,7 @@ const Scanner := preload("res://addons/asset_check/core/ac_scanner.gd")
 const Report := preload("res://addons/asset_check/core/ac_report.gd")
 const FORMATS := ["json", "md", "html"]
 const RISKS := ["textures", "imports", "oversized", "refs", "errors"]
-const USAGE := "Options: --out=<dir> --format=json,md,html --max-size-mb=<positive number> --fail-on=textures,imports,oversized,refs,errors"
+const USAGE := "Options: --out=<dir> --format=json,md,html --max-size-mb=<positive number> --fail-on=textures,imports,oversized,refs,errors --preset=<name> --include-heuristic --warn-only"
 
 
 func _usage_error(message: String) -> void:
@@ -27,6 +34,8 @@ func _init() -> void:
 	var out_dir := "res://asset_check_reports"
 	var formats: Array[String] = ["json", "md", "html"]
 	var fail_on: Array[String] = []
+	var warn_only := false
+	var include_heuristic := false
 	var scanner = Scanner.new()
 
 	for arg in args:
@@ -44,6 +53,16 @@ func _init() -> void:
 				if not RISKS.has(risk):
 					_usage_error("unknown risk: " + risk)
 					return
+		elif arg.begins_with("--preset="):
+			var preset := arg.trim_prefix("--preset=")
+			if preset.is_empty():
+				_usage_error("--preset requires a preset name")
+				return
+			scanner.preset_name = preset
+		elif arg == "--warn-only":
+			warn_only = true
+		elif arg == "--include-heuristic":
+			include_heuristic = true
 		elif arg.begins_with("--max-size-mb="):
 			var limit := arg.trim_prefix("--max-size-mb=")
 			if not limit.is_valid_float() or float(limit) <= 0:
@@ -90,18 +109,31 @@ func _init() -> void:
 				return
 
 	var s: Dictionary = result["summary"]
-	print("AC check: %s — %d files, %d missing textures, %d bad imports, %d oversized, %d broken refs, %d errors" % [
-		"CLEAN" if bool(s["clean"]) else "PROBLEMS", s["files"], s["missing_textures"], s["bad_imports"], s["oversized"], s["broken_refs"], s["errors"]])
+	print("AC check: %s — %d files, %d missing textures, %d bad imports, %d oversized, %d broken refs, %d errors, %d incomplete, preset %s, project %d bytes, estimated export %d bytes" % [
+		str(s.get("status", "problems")).to_upper(), s["files"], s["missing_textures"], s["bad_imports"], s["oversized"], s["broken_refs"], s["errors"], int(s.get("incomplete", 0)), str(s.get("export_preset_name", "")), int(s.get("project_bytes", s["total_bytes"])), int(s.get("export_estimate_bytes", 0))])
 	for w in wrote:
 		print("AC wrote: ", out_dir.path_join(w))
 
 	var failed := false
-	if fail_on.has("textures") and not (result["missing_textures"] as Array).is_empty(): failed = true
-	if fail_on.has("imports") and not (result["bad_imports"] as Array).is_empty(): failed = true
-	if fail_on.has("oversized") and not (result["oversized"] as Array).is_empty(): failed = true
-	if fail_on.has("refs") and not (result["broken_refs"] as Array).is_empty(): failed = true
-	if fail_on.has("errors") and not (result["errors"] as Array).is_empty(): failed = true
+	if not warn_only:
+		if fail_on.has("textures") and _has_blocking(result["missing_textures"], include_heuristic): failed = true
+		if fail_on.has("imports") and not (result["bad_imports"] as Array).is_empty(): failed = true
+		if fail_on.has("oversized") and not (result["oversized"] as Array).is_empty(): failed = true
+		if fail_on.has("refs") and _has_blocking(result["broken_refs"], include_heuristic): failed = true
+		if fail_on.has("errors") and not (result["errors"] as Array).is_empty(): failed = true
 	quit(2 if failed else 0)
+
+
+func _has_blocking(items: Array, include_heuristic_flag: bool) -> bool:
+	for item in items:
+		if include_heuristic_flag:
+			return true
+		if str(item.get("confidence", "confirmed")) == "confirmed":
+			return true
+		# Old entries with no confidence field count as confirmed.
+		if not item.has("confidence"):
+			return true
+	return false
 
 
 func _write(path: String, content: String) -> bool:
