@@ -2,12 +2,29 @@
 
 Check a Godot project before export for missing files, import problems, and large assets.
 
+**On this page:** [Start here](#start-here) · [Guide](#help-and-reference)
+
+## Start here
+
 Install it as a Godot editor add-on. Use reports as a guide; confirm export estimates against the package your project produces.
 
 [Get the Godot add-on](https://github.com/SeanShaffer88/Godot-AssetCheck/releases/tag/v1.1.0) · [Installation steps](#install)
 
+## Requirements
+
+- Godot **4.3** (verified with the full gate). Godot **4.7.2** (verified with the same full gate). Godot 4.2 is expected to work — the APIs used (`ConfigFile`, `RegEx`, `DirAccess`, `FileAccess`) are all present in 4.2 — but this is to be confirmed by a test run.
+- No third-party dependencies. No network access is used at any point.
+
+## Install
+
+1. Copy the `addons/asset_check` folder into your project's `addons/` folder.
+2. In Godot: **Project → Project Settings → Plugins**, enable **Godot AssetCheck**.
+3. The **AssetCheck** dock appears on the right and runs the check automatically. You can also run it from **Project → Tools → AssetCheck: Pre-export Check**.
+
+## Help and reference
+
 <details>
-<summary>Full guide and reference</summary>
+<summary>Usage and troubleshooting</summary>
 
 **One-click pre-export check for Godot 4 projects** — missing textures, bad imports, oversized assets, broken scene references — in the editor with one click, or headless in CI with an exit code.
 
@@ -25,17 +42,6 @@ Think of it as the last checkpoint before you export: the tool scans every file 
 - **Headless CLI with a CI gate** — the exact same scan from the command line, with `--fail-on=textures,imports,oversized,refs,errors` exit codes so a broken project fails your build.
 - **Three exports** — an interactive standalone HTML report (search, category filter, problems-only, works offline in any browser), a JSON data file, and a plain-words Markdown report.
 - **Built-in plain-words results** — the dock lists every problem grouped by category; double-click a problem to open the file.
-
-## Requirements
-
-- Godot **4.3** (verified with the full gate). Godot **4.7.2** (verified with the same full gate). Godot 4.2 is expected to work — the APIs used (`ConfigFile`, `RegEx`, `DirAccess`, `FileAccess`) are all present in 4.2 — but this is to be confirmed by a test run.
-- No third-party dependencies. No network access is used at any point.
-
-## Install
-
-1. Copy the `addons/asset_check` folder into your project's `addons/` folder.
-2. In Godot: **Project → Project Settings → Plugins**, enable **Godot AssetCheck**.
-3. The **AssetCheck** dock appears on the right and runs the check automatically. You can also run it from **Project → Tools → AssetCheck: Pre-export Check**.
 
 ## How to use
 
@@ -113,14 +119,6 @@ project.godot                  the demo project (plugin enabled)
 
 The root of this repo is itself a Godot project: open it and the dock scans the `demo/` fixture, which deliberately contains a scene referencing a missing texture (`ghost.png`) and a missing script (`missing_script.gd`).
 
-## Tests
-
-```sh
-sh tests/run_tests.sh /path/to/godot
-```
-
-The gate imports the project (Godot itself then reports the fixture's missing files as engine errors — expected), runs the scanner suite over the fixture plus temporary import/size cases, runs the CLI in all three formats, runs the HTML report script with node when node is present and in a headless Chromium when one is present, runs the CLI on a clean fixture project and a broken fixture project, and verifies the `--fail-on` CI gate exits with code 2 on the fixture and 0 when nothing matches, that `--warn-only` exits with code 0, and that invalid options exit 64.
-
 ## Troubleshooting
 
 - **A file I load at run time is flagged broken.** Its path is probably built from pieces at run time. Either reference it once through a literal `preload()` or `res://` string, or treat the flag as a prompt to check, not proof.
@@ -147,5 +145,18 @@ MIT — see `LICENSE`.
 ## Credits
 
 Built for Godot 4. Uses only the Godot engine's own APIs; no third-party code. Sibling tools: [SceneFit](https://github.com/SeanShaffer88/SceneFit) and [SceneDependencyMap](https://github.com/SeanShaffer88/SceneDependencyMap).
+
+</details>
+
+<details>
+<summary>Build, tests and automation</summary>
+
+## Tests
+
+```sh
+sh tests/run_tests.sh /path/to/godot
+```
+
+The gate imports the project (Godot itself then reports the fixture's missing files as engine errors — expected), runs the scanner suite over the fixture plus temporary import/size cases, runs the CLI in all three formats, runs the HTML report script with node when node is present and in a headless Chromium when one is present, runs the CLI on a clean fixture project and a broken fixture project, and verifies the `--fail-on` CI gate exits with code 2 on the fixture and 0 when nothing matches, that `--warn-only` exits with code 0, and that invalid options exit 64.
 
 </details>
