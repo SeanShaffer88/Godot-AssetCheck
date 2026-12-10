@@ -82,15 +82,22 @@ func rescan() -> void:
 	scanner.max_size_bytes = int(_size_box.value * 1048576.0)
 	_result = scanner.scan()
 	var s: Dictionary = _result["summary"]
-	_summary.text = "%s — %d files, %d missing textures, %d bad imports, %d oversized, %d broken refs, %d errors" % [
-		"CLEAN — ready to export" if bool(s["clean"]) else "PROBLEMS FOUND",
-		s["files"], s["missing_textures"], s["bad_imports"], s["oversized"], s["broken_refs"], s["errors"]]
+	var status_text := "PROBLEMS FOUND"
+	if str(s.get("status", "")) == "clean":
+		status_text = "CLEAN — ready to export"
+	elif str(s.get("status", "")) == "incomplete":
+		status_text = "INCOMPLETE — the scan could not check everything"
+	_summary.text = "%s — %d files, %d missing textures, %d bad imports, %d oversized, %d broken refs, %d errors, %d incomplete, preset %s, project %d bytes, estimated export %d bytes" % [
+		status_text,
+		s["files"], s["missing_textures"], s["bad_imports"], s["oversized"], s["broken_refs"], s["errors"], int(s.get("incomplete", 0)), str(s.get("export_preset_name", "")), int(s.get("project_bytes", s["total_bytes"])), int(s.get("export_estimate_bytes", 0))]
 	_issues.clear()
 	_issue_paths.clear()
 	_add_group("Missing textures", _result["missing_textures"], func(m): return "%s → %s (%s)" % [m["from"], m["to"], m["kind"]])
 	_add_group("Bad imports", _result["bad_imports"], func(b): return "%s — %s: %s" % [b["path"], b["kind"], b["detail"]])
-	_add_group("Oversized assets", _result["oversized"], func(o): return "%s — %d bytes (limit %d)" % [o["path"], o["bytes"], o["limit"]])
-	_add_group("Broken references", _result["broken_refs"], func(m): return "%s → %s (%s)" % [m["from"], m["to"], m["kind"]])
+	_add_group("Oversized assets", _result["oversized"], func(o): return "%s — %d bytes (limit %d, in export %s, brought in by %s)" % [o["path"], o["bytes"], o["limit"], str(bool(o.get("included_in_export", false))), ", ".join(PackedStringArray(o.get("brought_in_by", [])))])
+	_add_group("Broken references", _result["broken_refs"], func(m): return "%s line %d → %s (%s, %s)" % [m["from"], int(m.get("line", 0)), m["to"], m["kind"], str(m.get("confidence", ""))])
+	_add_group("Import warnings", _result.get("import_warnings", []), func(b): return "%s — %s: %s" % [b["path"], b["kind"], b["detail"]])
+	_add_group("Incomplete", _result.get("incomplete", []), func(e): return "%s — %s" % [e["path"], e["error"]])
 	_add_group("Scan errors", _result["errors"], func(e): return "%s — %s" % [e["path"], e["error"]])
 	if _issues.item_count == 0:
 		_issues.add_item("No problems found.")
@@ -113,8 +120,8 @@ func _export(format: String) -> void:
 		rescan()
 	var out_dir := "res://asset_check_reports"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out_dir))
-	var name := {"html": "asset_check_report.html", "json": "asset_check.json", "md": "asset_check_report.md"}[format]
-	var content := {"html": Report.to_html(_result), "json": Report.to_json(_result), "md": Report.to_markdown(_result)}[format]
+	var name: String = {"html": "asset_check_report.html", "json": "asset_check.json", "md": "asset_check_report.md"}[format]
+	var content: String = {"html": Report.to_html(_result), "json": Report.to_json(_result), "md": Report.to_markdown(_result)}[format]
 	var f := FileAccess.open(out_dir.path_join(name), FileAccess.WRITE)
 	if f == null:
 		_details.text = "Could not write " + out_dir.path_join(name)
